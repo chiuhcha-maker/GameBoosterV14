@@ -86,7 +86,6 @@ public:
 // ==========================================
 // 🧠 TẦNG 3: SMART AUTO-PROFILE DATABASE
 // ==========================================
-// ĐỆ TỬ ĐÃ BỔ SUNG 2 DÒNG BỊ THIẾU NÀY VÀO ĐÂY:
 constexpr wchar_t HIGH_PERF_GUID[] = L"8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 constexpr wchar_t BALANCED_GUID[]  = L"381b4222-f694-41f0-9685-ff5bb260df2e";
 
@@ -305,7 +304,7 @@ class BoosterEngine {
             }
 
             GUID guid; CLSIDFromString(HIGH_PERF_GUID, &guid); PowerSetActiveScheme(NULL, &guid);
-            args->logger->Log(L"[!] THIÊN TỜI ĐỊA LỢI ĐÃ ĐỦ. HÃY PHÔ DIỄN KỸ NĂNG!\r\n");
+            args->logger->Log(L"[!] THIÊN TỜI ĐỊA LỢI ĐĐA ĐỦ. HÃY PHÔ DIỄN KỸ NĂNG!\r\n");
         }
         
         args->onDone(); delete args;
@@ -434,6 +433,9 @@ public:
         logger = &SafeLogger::Get(); 
         engine = std::make_unique<BoosterEngine>(logger);
 
+        // KHẮC PHỤC LỖI TẠI ĐÂY (LAMBDA BỌC THIS)
+        ramProtectorThread = std::jthread([this](std::stop_token stoken) { this->RAMProtectorRoutine(stoken); });
+
         HFONT hFont = CreateFontW(-15, 0,0,0, FW_BOLD, 0,0,0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH|FF_DONTCARE, L"Segoe UI");
         INITCOMMONCONTROLSEX icex={sizeof(icex), ICC_PROGRESS_CLASS}; InitCommonControlsEx(&icex);
 
@@ -445,7 +447,6 @@ public:
         
         EnumChildWindows(hMain, [](HWND c, LPARAM f){ SendMessage(c, WM_SETFONT, f, 1); return TRUE; }, (LPARAM)hFont);
         
-        ramProtectorThread = std::jthread(&MainWindow::RAMProtectorRoutine, this);
         ShowWindow(hMain, SW_SHOW);
     }
     void Run() { MSG msg; while(GetMessage(&msg, 0,0,0)) { TranslateMessage(&msg); DispatchMessage(&msg); } }
