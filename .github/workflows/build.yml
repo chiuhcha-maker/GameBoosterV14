@@ -8,7 +8,7 @@ jobs:
     - name: Set up Microsoft Compiler
       uses: ilammy/msvc-dev-cmd@v1
     - name: Compile Code V14
-      run: cl.exe /std:c++20 /O2 /EHsc main.cpp /link /MANIFESTUAC:"level='requireAdministrator' uiAccess='false'"
+      run: cl.exe /std:c++20 /O2 /EHsc /utf-8 main.cpp /link /MANIFESTUAC:"level='requireAdministrator' uiAccess='false'"
     - name: Upload EXE
       uses: actions/upload-artifact@v4
       with:
