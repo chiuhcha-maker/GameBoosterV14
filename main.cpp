@@ -25,6 +25,10 @@
 #include <chrono>
 #include <unordered_map>
 
+// BỔ SUNG 2 THƯ VIỆN ĐỂ TRÌNH BIÊN DỊCH ĐÁM MÂY KHÔNG BỊ MÙ MÀU
+#pragma comment(lib, "Gdi32.lib")
+#pragma comment(lib, "Ole32.lib")
+
 #pragma comment(lib, "powrprof.lib")
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "ntdll.lib")
@@ -304,7 +308,7 @@ class BoosterEngine {
             }
 
             GUID guid; CLSIDFromString(HIGH_PERF_GUID, &guid); PowerSetActiveScheme(NULL, &guid);
-            args->logger->Log(L"[!] THIÊN TỜI ĐỊA LỢI ĐĐA ĐỦ. HÃY PHÔ DIỄN KỸ NĂNG!\r\n");
+            args->logger->Log(L"[!] THIÊN TỜI ĐỊA LỢI ĐÃ ĐỦ. HÃY PHÔ DIỄN KỸ NĂNG!\r\n");
         }
         
         args->onDone(); delete args;
@@ -433,7 +437,6 @@ public:
         logger = &SafeLogger::Get(); 
         engine = std::make_unique<BoosterEngine>(logger);
 
-        // KHẮC PHỤC LỖI TẠI ĐÂY (LAMBDA BỌC THIS)
         ramProtectorThread = std::jthread([this](std::stop_token stoken) { this->RAMProtectorRoutine(stoken); });
 
         HFONT hFont = CreateFontW(-15, 0,0,0, FW_BOLD, 0,0,0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH|FF_DONTCARE, L"Segoe UI");
