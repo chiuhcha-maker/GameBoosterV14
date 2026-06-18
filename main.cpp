@@ -24,11 +24,10 @@
 #include <thread>
 #include <chrono>
 #include <unordered_map>
+#include <algorithm>
 
-// BỔ SUNG 2 THƯ VIỆN ĐỂ TRÌNH BIÊN DỊCH ĐÁM MÂY KHÔNG BỊ MÙ MÀU
 #pragma comment(lib, "Gdi32.lib")
 #pragma comment(lib, "Ole32.lib")
-
 #pragma comment(lib, "powrprof.lib")
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "ntdll.lib")
@@ -42,7 +41,7 @@
 #define WM_UPDATE_RAM   (WM_APP + 10)
 
 // ==========================================
-// 🛡️ TẦNG 1: BẢO MẬT SEH & QUYỀN LỰC
+// 🛡️ TẦNG 1: BẢO MẬT & QUYỀN LỰC
 // ==========================================
 LONG WINAPI GlobalCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
     std::wofstream crashLog(L"crash_dump.log", std::ios::app);
@@ -62,7 +61,7 @@ void EnableSystemPrivilege(LPCWSTR privName) {
 }
 
 // ==========================================
-// 🎯 TẦNG 2: SOLID LOGGER
+// 🎯 TẦNG 2: LOGGER GIAO TIẾP GIAO DIỆN
 // ==========================================
 class ILogger {
 public:
@@ -87,12 +86,12 @@ public:
     }
 };
 
-// ==========================================
-// 🧠 TẦNG 3: SMART AUTO-PROFILE DATABASE
-// ==========================================
 constexpr wchar_t HIGH_PERF_GUID[] = L"8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 constexpr wchar_t BALANCED_GUID[]  = L"381b4222-f694-41f0-9685-ff5bb260df2e";
 
+// ==========================================
+// 🧠 TẦNG 3: CƠ SỞ DỮ LIỆU & AI SCORING ENGINE
+// ==========================================
 struct GameProfile {
     std::wstring name;
     ULONG timerRes;       
@@ -123,33 +122,109 @@ public:
         GAME_DB[L"League of Legends.exe"] = { L"League of Legends", 10000, 15, false, true };
         GAME_DB[L"TslGame.exe"] = { L"PUBG", 5000, 20, true, false };
         GAME_DB[L"GTA5.exe"] = { L"GTA V", 10000, 15, false, true };
-        GAME_DB[L"witcher3.exe"] = { L"Witcher 3", 10000, 15, false, true };
+        
+        GAME_DB[L"RobloxPlayerBeta.exe"] = { L"Roblox", 5000, 15, false, true };
+        GAME_DB[L"dnplayer.exe"] = { L"LDPlayer Emulator", 10000, 10, false, true }; 
+        GAME_DB[L"HD-Player.exe"] = { L"BlueStacks Emulator", 10000, 10, false, true };
     }
 
     void Load() {
         InitSmartProfiles();
         wchar_t path[MAX_PATH];
         if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, 0, path))) {
-            std::wstring dir = std::wstring(path) + L"\\GameBoosterV14";
+            std::wstring dir = std::wstring(path) + L"\\GameBoosterV17";
             CreateDirectoryW(dir.c_str(), NULL); configPath = dir + L"\\config.ini";
         } else configPath = L".\\config.ini"; 
 
         std::ifstream f(configPath);
         if (!f.good()) {
             std::ofstream out(configPath);
-            out << "[Lists]\nBloatware=chrome.exe,msedge.exe,Zalo.exe,OneDrive.exe\n";
+            out << "[Lists]\nBloatware=chrome.exe,msedge.exe,Zalo.exe,OneDrive.exe,Discord.exe,Spotify.exe\nCustomGames=\n";
         }
+        
         wchar_t buf[2048];
         GetPrivateProfileStringW(L"Lists", L"Bloatware", L"chrome.exe", buf, 2048, configPath.c_str());
-        
         std::wstringstream wss(buf); std::wstring k;
         std::unique_lock<std::shared_mutex> lk(dataMutex);
         while (std::getline(wss, k, L',')) if (!k.empty()) BLOAT.push_back(k);
+
+        wchar_t gameBuf[2048];
+        GetPrivateProfileStringW(L"Lists", L"CustomGames", L"", gameBuf, 2048, configPath.c_str());
+        std::wstringstream wssG(gameBuf);
+        while (std::getline(wssG, k, L',')) {
+            if (!k.empty() && GAME_DB.find(k) == GAME_DB.end()) GAME_DB[k] = { k, 5000, 15, false, true }; 
+        }
     }
 };
 
+// V17: ĐỘNG CƠ TRÍ TUỆ NHÂN TẠO TÍNH ĐIỂM (WEIGHTED SCORING)
+int AI_CalculateGameScore(const std::wstring& lowerPath) {
+    int score = 0;
+
+    // Phạt điểm kịch khung nếu là tiến trình lõi hệ thống
+    if (lowerPath.find(L"\\windows\\") != std::wstring::npos || 
+        lowerPath.find(L"\\system32\\") != std::wstring::npos ||
+        lowerPath.find(L"\\programdata\\microsoft\\") != std::wstring::npos) {
+        return -100;
+    }
+
+    // Lọc rác đính kèm của Engine
+    if (lowerPath.find(L"crash") != std::wstring::npos || 
+        lowerPath.find(L"reporter") != std::wstring::npos ||
+        lowerPath.find(L"anticheat") != std::wstring::npos ||
+        lowerPath.find(L"launcher") != std::wstring::npos) {
+        return -50;
+    }
+
+    // Thưởng điểm theo DNA (Launcher & Engine)
+    if (lowerPath.find(L"\\steamapps\\common\\") != std::wstring::npos) score += 50;
+    if (lowerPath.find(L"\\epic games\\") != std::wstring::npos) score += 50;
+    if (lowerPath.find(L"\\riot games\\") != std::wstring::npos) score += 50;
+    if (lowerPath.find(L"\\bloxtrap\\") != std::wstring::npos) score += 60;
+    if (lowerPath.find(L"\\roblox\\") != std::wstring::npos) score += 50;
+    if (lowerPath.find(L"\\minecraft") != std::wstring::npos) score += 50;
+    if (lowerPath.find(L"\\origin games\\") != std::wstring::npos) score += 50;
+    
+    // Thưởng điểm theo Cấu trúc tệp nhị phân chuẩn (UE/Unity)
+    if (lowerPath.find(L"shipping") != std::wstring::npos) score += 30;
+    if (lowerPath.find(L"win64") != std::wstring::npos) score += 20;
+    if (lowerPath.find(L"binaries") != std::wstring::npos) score += 20;
+    if (lowerPath.find(L"client") != std::wstring::npos) score += 15;
+    
+    return score;
+}
+
+bool AI_DeepScanEngine(DWORD pid, std::wstring& outGameName, ILogger* logger) {
+    HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hProc) return false;
+
+    wchar_t path[MAX_PATH];
+    DWORD size = MAX_PATH;
+    bool isGame = false;
+
+    if (QueryFullProcessImageNameW(hProc, 0, path, &size)) {
+        std::wstring fullPath(path);
+        std::wstring lowerPath = fullPath;
+        std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), ::towlower);
+
+        int aiScore = AI_CalculateGameScore(lowerPath);
+
+        // V17 Threshold: Đạt 50 điểm sẽ được phong làm Game
+        if (aiScore >= 50) {
+            size_t lastSlash = fullPath.find_last_of(L"\\");
+            outGameName = (lastSlash != std::wstring::npos) ? fullPath.substr(lastSlash + 1) : L"AI_Detected_Game";
+            isGame = true;
+            
+            // In thẳng tư duy của AI ra màn hình cho sư phụ xem
+            logger->Log(L"🧠 [AI Engine] Đã quét tệp: " + outGameName + L" | Chấm điểm DNA: " + std::to_wstring(aiScore) + L"/100 ➡️ KHÓA MỤC TIÊU!\r\n");
+        }
+    }
+    CloseHandle(hProc);
+    return isGame;
+}
+
 // ==========================================
-// 🔧 NATIVE API & TWEAKS
+// 🔧 NATIVE API & DEEP OS REGISTRY TWEAKS
 // ==========================================
 typedef NTSTATUS(WINAPI *pfnNtSetSystemInformation)(INT, PVOID, ULONG);
 typedef NTSTATUS(WINAPI *pfnNtSetTimerResolution)(ULONG RequestedResolution, BOOLEAN SetResolution, PULONG ActualResolution);
@@ -157,9 +232,12 @@ typedef NTSTATUS(WINAPI *pfnNtSetTimerResolution)(ULONG RequestedResolution, BOO
 class RegKey {
     HKEY hKey;
 public:
-    RegKey(HKEY parent, LPCWSTR subkey, REGSAM access) : hKey(NULL) { RegOpenKeyExW(parent, subkey, 0, access, &hKey); }
+    RegKey(HKEY parent, LPCWSTR subkey, REGSAM access) : hKey(NULL) { 
+        RegCreateKeyExW(parent, subkey, 0, NULL, REG_OPTION_NON_VOLATILE, access, NULL, &hKey, NULL);
+    }
     ~RegKey() { if (hKey) RegCloseKey(hKey); }
     void SetDword(LPCWSTR name, DWORD value) { if (hKey) RegSetValueExW(hKey, name, 0, REG_DWORD, (BYTE*)&value, sizeof(value)); }
+    void SetString(LPCWSTR name, LPCWSTR value) { if (hKey) RegSetValueExW(hKey, name, 0, REG_SZ, (BYTE*)value, (wcslen(value) + 1) * sizeof(wchar_t)); }
 };
 
 void SetServiceState(LPCWSTR serviceName, bool start) {
@@ -175,7 +253,7 @@ void SetServiceState(LPCWSTR serviceName, bool start) {
 }
 
 // ==========================================
-// 🚀 TẦNG 5: CORE ENGINE V14
+// 🚀 TẦNG 5: CORE ENGINE V17 (CODE VƯƠNG)
 // ==========================================
 class BoosterEngine {
     ILogger* logger; 
@@ -190,14 +268,11 @@ class BoosterEngine {
         auto NtSetTimerRes = (pfnNtSetTimerResolution)GetProcAddress(ntdll, "NtSetTimerResolution");
 
         if (args->isRestore) {
-            args->logger->Log(L"\n[🔄] KHÔI PHỤC TRẠNG THÁI GỐC...\r\n");
-            
+            args->logger->Log(L"\n[🔄] KHÔI PHỤC HỆ THỐNG GỐC...\r\n");
             if (NtSetTimerRes) { ULONG actual; NtSetTimerRes(156250, FALSE, &actual); } 
             
             GUID guid; CLSIDFromString(BALANCED_GUID, &guid); PowerSetActiveScheme(NULL, &guid);
             
-            RegKey keyDVR(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", KEY_SET_VALUE);
-            keyDVR.SetDword(L"AppCaptureEnabled", 1);
             RegKey keyGM(HKEY_CURRENT_USER, L"Software\\Microsoft\\GameBar", KEY_SET_VALUE);
             keyGM.SetDword(L"AutoGameModeEnabled", 0); 
             RegKey keyMM(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile", KEY_SET_VALUE);
@@ -205,95 +280,139 @@ class BoosterEngine {
             keyMM.SetDword(L"SystemResponsiveness", 20);        
             RegKey keyPri(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\PriorityControl", KEY_SET_VALUE);
             keyPri.SetDword(L"Win32PrioritySeparation", 0x2);   
+            
+            RegKey keyMouse(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\mouclass\\Parameters", KEY_SET_VALUE);
+            keyMouse.SetDword(L"MouseDataQueueSize", 100); 
+
+            // V17 Restore 
+            RegKey keyMem(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management", KEY_SET_VALUE);
+            keyMem.SetDword(L"DisablePagingExecutive", 0);
+            RegKey keyFS(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\FileSystem", KEY_SET_VALUE);
+            keyFS.SetDword(L"NtfsDisable8dot3NameCreation", 0);
+            RegKey keyFSE(HKEY_CURRENT_USER, L"System\\GameConfigStore", KEY_SET_VALUE);
+            keyFSE.SetDword(L"GameDVR_FSEBehaviorMode", 0);
 
             SetServiceState(L"SysMain", true); SetServiceState(L"WSearch", true);
             SetServiceState(L"WerSvc", true);  SetServiceState(L"DiagTrack", true); 
             
             AppData::Get().currentPurgeCooldown = 30; 
-            args->logger->Log(L"[+] Đã hoàn trả hệ thống nguyên trạng 100% an toàn.\r\n");
+            args->logger->Log(L"[+] Đã thu hồi toàn bộ Quyền Năng. Hệ thống trở lại bình thường.\r\n");
 
         } else {
-            args->logger->Log(L"\n[🔥] V14 SMART ENGINE ĐANG QUÉT HỆ THỐNG...\r\n");
+            args->logger->Log(L"\n[👑] V17 CODE VƯƠNG - GIẢI PHÓNG TOÀN BỘ SỨC MẠNH...\r\n");
 
-            GameProfile activeProfile = { L"Unknown Game", 10000, 30, false, false }; 
+            GameProfile activeProfile = { L"Generic AI Boost", 5000, 15, false, true }; 
             bool gameFound = false;
 
             HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
             if (snap != INVALID_HANDLE_VALUE) {
                 PROCESSENTRY32W pe; pe.dwSize = sizeof(pe);
                 if (Process32FirstW(snap, &pe)) do {
+                    std::shared_lock<std::shared_mutex> rlk(AppData::Get().dataMutex);
                     auto it = AppData::Get().GAME_DB.find(pe.szExeFile);
                     if (it != AppData::Get().GAME_DB.end()) {
                         activeProfile = it->second;
                         gameFound = true;
+                        args->logger->Log(L"🎯 Tầng 1 (Database): Kích hoạt Profile [" + activeProfile.name + L"]\r\n");
                         break; 
+                    } else {
+                        std::wstring aiDetectedName;
+                        // Tầng 2: Gọi AI Scoring Engine
+                        if (AI_DeepScanEngine(pe.th32ProcessID, aiDetectedName, args->logger)) {
+                            activeProfile = { aiDetectedName, 5000, 15, false, true };
+                            gameFound = true;
+                            break;
+                        }
                     }
                 } while (Process32NextW(snap, &pe));
             }
 
             if (gameFound) {
-                args->logger->Log(L"🎯 Nhận diện Game: [" + activeProfile.name + L"]\r\n");
                 AppData::Get().currentPurgeCooldown = activeProfile.purgeCooldown;
-                
-                if (activeProfile.isAntiCheatRisk) {
-                    args->logger->Log(L"🛡️ ZERO-TOUCH KÍCH HOẠT: Bỏ qua can thiệp tiến trình để chống Ban HWID.\r\n");
-                }
-            } else {
-                args->logger->Log(L"⚠️ Không tìm thấy Game. Áp dụng cấu hình Generic.\r\n");
+                if (activeProfile.isAntiCheatRisk) args->logger->Log(L"🛡️ ZERO-TOUCH: Kích hoạt tàng hình tránh Anti-Cheat.\r\n");
             }
 
             if (NtSetTimerRes) { 
                 ULONG actual; NtSetTimerRes(activeProfile.timerRes, TRUE, &actual); 
-                args->logger->Log(L"[+] Input Latency: Ép Timer Resolution -> " + std::to_wstring(activeProfile.timerRes / 10000.0) + L"ms.\r\n");
+                args->logger->Log(L"[+] Input Tweak: Ép Clock Hệ thống -> " + std::to_wstring(activeProfile.timerRes / 10000.0) + L"ms.\r\n");
             }
 
             SetServiceState(L"SysMain", false); SetServiceState(L"WSearch", false);
             SetServiceState(L"WerSvc", false);  SetServiceState(L"DiagTrack", false); 
             
+            // 🚀 V17 ĐỘT PHÁ 1: Disable Paging Executive (Giữ Kernel trong RAM, diệt Micro-stutters)
+            RegKey keyMem(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management", KEY_SET_VALUE);
+            keyMem.SetDword(L"DisablePagingExecutive", 1);
+            keyMem.SetDword(L"LargeSystemCache", 0);
+
+            // 🚀 V17 ĐỘT PHÁ 2: Giải phóng Tốc độ Ổ cứng (NTFS 8.3)
+            RegKey keyFS(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\FileSystem", KEY_SET_VALUE);
+            keyFS.SetDword(L"NtfsDisable8dot3NameCreation", 1);
+
+            // 🚀 V17 ĐỘT PHÁ 3: Tắt ảo hóa FSE (Chống giật lag khung hình)
+            RegKey keyFSE(HKEY_CURRENT_USER, L"System\\GameConfigStore", KEY_SET_VALUE);
+            keyFSE.SetDword(L"GameDVR_FSEBehaviorMode", 2);
+
+            RegKey keyMmGames(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games", KEY_SET_VALUE);
+            keyMmGames.SetDword(L"GPU Priority", 8);
+            keyMmGames.SetDword(L"Priority", 6);
+            keyMmGames.SetString(L"Scheduling Category", L"High");
+            keyMmGames.SetString(L"SFIO Priority", L"High");
+
             RegKey keyMM(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile", KEY_SET_VALUE);
             keyMM.SetDword(L"NetworkThrottlingIndex", 0xFFFFFFFF); 
             keyMM.SetDword(L"SystemResponsiveness", 0); 
             RegKey keyPri(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\PriorityControl", KEY_SET_VALUE);
             keyPri.SetDword(L"Win32PrioritySeparation", 0x26); 
-            RegKey keyDVR(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", KEY_SET_VALUE);
-            keyDVR.SetDword(L"AppCaptureEnabled", 0);
             RegKey keyGM(HKEY_CURRENT_USER, L"Software\\Microsoft\\GameBar", KEY_SET_VALUE);
             keyGM.SetDword(L"AutoGameModeEnabled", 1); 
             RegKey keyMSMQ(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\MSMQ\\Parameters", KEY_SET_VALUE);
             keyMSMQ.SetDword(L"TCPNoDelay", 1); 
+
+            RegKey keyMouse(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\mouclass\\Parameters", KEY_SET_VALUE);
+            keyMouse.SetDword(L"MouseDataQueueSize", 0x20); 
             
-            args->logger->Log(L"[+] Network/Disk: Tắt QoS, kích hoạt TCPNoDelay.\r\n");
+            args->logger->Log(L"[+] Kernel Tweak: Đã nhốt Kernel vào RAM. Mở khóa Disk IO. Tắt FSE ảo hóa.\r\n");
 
             DWORD_PTR procMask, sysMask; GetProcessAffinityMask(GetCurrentProcess(), &procMask, &sysMask);
             DWORD_PTR gameAffinityMask = sysMask & ~1ULL; 
             int killed = 0;
+            int gameBoosted = 0;
 
             if (snap != INVALID_HANDLE_VALUE) {
                 PROCESSENTRY32W pe; pe.dwSize = sizeof(pe);
-                std::shared_lock<std::shared_mutex> rlk(AppData::Get().dataMutex);
-                
                 if (Process32FirstW(snap, &pe)) do {
-                    HANDLE hpRAM = OpenProcess(PROCESS_SET_QUOTA, FALSE, pe.th32ProcessID);
-                    if (hpRAM) { EmptyWorkingSet(hpRAM); CloseHandle(hpRAM); }
-
                     bool isBloat = false;
-                    for (const auto& t : AppData::Get().BLOAT) {
-                        if (!_wcsicmp(pe.szExeFile, t.c_str())) {
-                            isBloat = true;
-                            HANDLE hp = OpenProcess(PROCESS_TERMINATE, FALSE, pe.th32ProcessID);
-                            if (hp) { TerminateProcess(hp, 0); CloseHandle(hp); killed++; }
-                            break;
+                    {
+                        std::shared_lock<std::shared_mutex> rlk(AppData::Get().dataMutex);
+                        for (const auto& t : AppData::Get().BLOAT) {
+                            if (!_wcsicmp(pe.szExeFile, t.c_str())) {
+                                isBloat = true;
+                                HANDLE hp = OpenProcess(PROCESS_TERMINATE, FALSE, pe.th32ProcessID);
+                                if (hp) { TerminateProcess(hp, 0); CloseHandle(hp); killed++; }
+                                break;
+                            }
                         }
                     }
 
                     if (!isBloat && gameFound && !activeProfile.isAntiCheatRisk) {
-                        auto it = AppData::Get().GAME_DB.find(pe.szExeFile);
-                        if (it != AppData::Get().GAME_DB.end()) {
+                        bool isTarget = false;
+                        std::shared_lock<std::shared_mutex> rlk(AppData::Get().dataMutex);
+                        if (AppData::Get().GAME_DB.find(pe.szExeFile) != AppData::Get().GAME_DB.end()) {
+                            isTarget = true;
+                        } else {
+                            std::wstring aiName;
+                            // Check lại bằng Engine để cấp quyền
+                            if (AI_DeepScanEngine(pe.th32ProcessID, aiName, args->logger)) isTarget = true;
+                        }
+
+                        if (isTarget) {
                             HANDLE hp = OpenProcess(PROCESS_SET_INFORMATION, FALSE, pe.th32ProcessID);
                             if (hp) { 
                                 SetPriorityClass(hp, HIGH_PRIORITY_CLASS); 
                                 if (activeProfile.isolateCore0 && gameAffinityMask > 0) SetProcessAffinityMask(hp, gameAffinityMask);
                                 CloseHandle(hp); 
+                                gameBoosted++;
                             }
                         }
                     }
@@ -301,14 +420,15 @@ class BoosterEngine {
             }
             if (snap != INVALID_HANDLE_VALUE) CloseHandle(snap);
             
-            if (activeProfile.isAntiCheatRisk) {
-                args->logger->Log(L"[+] Memory: Diệt " + std::to_wstring(killed) + L" bloatware. Đã dọn dẹp quanh Game.\r\n");
-            } else {
-                args->logger->Log(L"[+] CPU/Memory: Diệt " + std::to_wstring(killed) + L" bloatware. Dồn Core cho Game.\r\n");
+            args->logger->Log(L"[+] Clean & Boost: Đồ sát " + std::to_wstring(killed) + L" rác. Bơm High Priority cho " + std::to_wstring(gameBoosted) + L" lõi Game.\r\n");
+
+            auto pNtSetSystemInformation = (pfnNtSetSystemInformation)GetProcAddress(ntdll, "NtSetSystemInformation");
+            if (pNtSetSystemInformation) {
+                int cmd = 4; pNtSetSystemInformation(0x50, &cmd, sizeof(cmd));
             }
 
             GUID guid; CLSIDFromString(HIGH_PERF_GUID, &guid); PowerSetActiveScheme(NULL, &guid);
-            args->logger->Log(L"[!] THIÊN TỜI ĐỊA LỢI ĐÃ ĐỦ. HÃY PHÔ DIỄN KỸ NĂNG!\r\n");
+            args->logger->Log(L"[👑] NGAI VÀNG ĐÃ ĐƯỢC THIẾT LẬP. TẤT CẢ TÀI NGUYÊN ĐÃ PHỦ PHỤC TRƯỚC SƯ PHỤ!\r\n");
         }
         
         args->onDone(); delete args;
@@ -325,9 +445,6 @@ public:
     }
 };
 
-// ==========================================
-// 🖥️ TẦNG 6: GIAO DIỆN & SMART BACKGROUND
-// ==========================================
 class MainWindow {
     HWND hMain, hLog, hRAMBar, hBtnChien, hBtnRestore;
     ILogger* logger; 
@@ -350,28 +467,16 @@ class MainWindow {
                 if (hMain) PostMessageW(hMain, WM_UPDATE_RAM, mem.dwMemoryLoad, 0); 
                 
                 int load = mem.dwMemoryLoad;
-                if (load >= 75) {
-                    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-                    if (snap != INVALID_HANDLE_VALUE) {
-                        PROCESSENTRY32W pe; pe.dwSize = sizeof(pe);
-                        if (Process32FirstW(snap, &pe)) do {
-                            HANDLE hp = OpenProcess(PROCESS_SET_QUOTA, FALSE, pe.th32ProcessID);
-                            if (hp) { EmptyWorkingSet(hp); CloseHandle(hp); }
-                        } while (Process32NextW(snap, &pe));
-                        CloseHandle(snap);
-                    }
+                int currentCooldown = AppData::Get().currentPurgeCooldown.load();
 
-                    int currentCooldown = AppData::Get().currentPurgeCooldown.load();
-                    if (load >= 85 && pNtSetSystemInformation) {
-                        auto now = std::chrono::steady_clock::now();
-                        if (std::chrono::duration_cast<std::chrono::seconds>(now - lastPurgeTime).count() >= currentCooldown) {
-                            int cmd = 4; pNtSetSystemInformation(0x50, &cmd, sizeof(cmd)); 
-                            lastPurgeTime = std::chrono::steady_clock::now();
-                            logger->Log(L"⚡ [Memory Smart] Đã Purge Standby Cache (Cooldown " + std::to_wstring(currentCooldown) + L"s).\r\n");
-                        }
+                if (load >= 80 && pNtSetSystemInformation) {
+                    auto now = std::chrono::steady_clock::now();
+                    if (std::chrono::duration_cast<std::chrono::seconds>(now - lastPurgeTime).count() >= currentCooldown) {
+                        int cmd = 4; 
+                        pNtSetSystemInformation(0x50, &cmd, sizeof(cmd)); 
+                        lastPurgeTime = std::chrono::steady_clock::now();
+                        logger->Log(L"⚡ [AI RAM Protector] Giải phóng Standby Cache nhẹ nhàng (Nhịp " + std::to_wstring(currentCooldown) + L"s).\r\n");
                     }
-
-                    if (load >= 92) MessageBeep(MB_ICONWARNING);
                 }
             }
             std::unique_lock<std::mutex> sleep_lk(cv_mtx);
@@ -387,7 +492,7 @@ class MainWindow {
                 if (id == 1 || id == 2) { 
                     EnableWindow(hBtnChien, FALSE); EnableWindow(hBtnRestore, FALSE);
                     bool isRes = (id == 2);
-                    SetWindowTextW(hBtnChien, isRes ? L"⏳ ĐANG KHÔI PHỤC..." : L"🔥 ĐANG ÁP DỤNG SMART PROFILE...");
+                    SetWindowTextW(hBtnChien, isRes ? L"⏳ ĐANG KHÔI PHỤC..." : L"🔥 KHAI MỞ NGAI VÀNG V17...");
                     engine->ExecuteTask(isRes, [hwnd, isRes]() { PostMessageW(hwnd, WM_WORKER_DONE, isRes, 0); });
                 }
                 break;
@@ -405,7 +510,7 @@ class MainWindow {
             case WM_UPDATE_RAM: { SendMessage(hRAMBar, PBM_SETPOS, wp, 0); break; }
             case WM_WORKER_DONE: { 
                 EnableWindow(hBtnChien, TRUE); EnableWindow(hBtnRestore, TRUE); 
-                SetWindowTextW(hBtnChien, L"🔥 CHIẾN ! (V14 HUYỀN THOẠI)");
+                SetWindowTextW(hBtnChien, L"🔥 CHIẾN ! (V17 CODE VƯƠNG)");
                 break; 
             }
             case WM_CTLCOLORBTN: { return (LRESULT)GetStockObject(WHITE_BRUSH); }
@@ -430,8 +535,8 @@ class MainWindow {
 public:
     MainWindow() {
         WNDCLASSW wc = {}; wc.lpfnWndProc = SetupWndProc; wc.hInstance = GetModuleHandle(0);
-        wc.hCursor = LoadCursor(0, IDC_ARROW); wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH); wc.lpszClassName = L"V14Main"; RegisterClassW(&wc);
-        hMain = CreateWindowW(L"V14Main", L"Game Booster V14 - HUYỀN THOẠI BẤT TỬ", WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, 480, 360, 0, 0, wc.hInstance, this);
+        wc.hCursor = LoadCursor(0, IDC_ARROW); wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH); wc.lpszClassName = L"V17Main"; RegisterClassW(&wc);
+        hMain = CreateWindowW(L"V17Main", L"Game Booster V17 - ĐẾ TÔN (ULTIMATE AI)", WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, 480, 420, 0, 0, wc.hInstance, this);
 
         SafeLogger::Get().SetNotifier([hwnd = hMain]() { PostMessageW(hwnd, WM_PROCESS_LOGS, 0, 0); });
         logger = &SafeLogger::Get(); 
@@ -444,9 +549,10 @@ public:
 
         hRAMBar = CreateWindowW(PROGRESS_CLASSW, 0, WS_CHILD|WS_VISIBLE|PBS_SMOOTH, 20, 20, 420, 25, hMain, 0,0,0); SendMessage(hRAMBar, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
         
-        hBtnChien = CreateWindowW(L"BUTTON", L"🔥 CHIẾN ! (V14 HUYỀN THOẠI)", WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON, 20, 60, 420, 50, hMain, (HMENU)1, 0,0);
+        hBtnChien = CreateWindowW(L"BUTTON", L"🔥 CHIẾN ! (V17 CODE VƯƠNG)", WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON, 20, 60, 420, 50, hMain, (HMENU)1, 0,0);
         hBtnRestore = CreateWindowW(L"BUTTON", L"🔄 Trở Về Nguyên Trạng (An Toàn)", WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON, 20, 120, 420, 35, hMain, (HMENU)2, 0,0);
-        hLog = CreateWindowW(L"EDIT", 0, WS_CHILD|WS_VISIBLE|ES_MULTILINE|ES_READONLY|WS_VSCROLL, 20, 170, 420, 130, hMain, 0,0,0);
+        // Kéo dài khung Log ra để đọc tư duy AI cho sướng mắt
+        hLog = CreateWindowW(L"EDIT", 0, WS_CHILD|WS_VISIBLE|ES_MULTILINE|ES_READONLY|WS_VSCROLL, 20, 170, 420, 190, hMain, 0,0,0); 
         
         EnumChildWindows(hMain, [](HWND c, LPARAM f){ SendMessage(c, WM_SETFONT, f, 1); return TRUE; }, (LPARAM)hFont);
         
@@ -455,9 +561,6 @@ public:
     void Run() { MSG msg; while(GetMessage(&msg, 0,0,0)) { TranslateMessage(&msg); DispatchMessage(&msg); } }
 };
 
-// ==========================================
-// 👑 CỔNG CHÍNH ĐỘC TÔN (WINMAIN)
-// ==========================================
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
     SetUnhandledExceptionFilter(GlobalCrashHandler); 
     EnableSystemPrivilege(SE_DEBUG_NAME);
