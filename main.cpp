@@ -31,6 +31,7 @@
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "Advapi32.lib")
 #pragma comment(lib, "Shell32.lib")
+#pragma comment(lib, "User32.lib")
 
 #define WM_PROCESS_LOGS (WM_USER + 1)
 #define WM_WORKER_DONE  (WM_USER + 2)
@@ -85,12 +86,16 @@ public:
 // ==========================================
 // 🧠 TẦNG 3: SMART AUTO-PROFILE DATABASE
 // ==========================================
+// ĐỆ TỬ ĐÃ BỔ SUNG 2 DÒNG BỊ THIẾU NÀY VÀO ĐÂY:
+constexpr wchar_t HIGH_PERF_GUID[] = L"8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+constexpr wchar_t BALANCED_GUID[]  = L"381b4222-f694-41f0-9685-ff5bb260df2e";
+
 struct GameProfile {
     std::wstring name;
-    ULONG timerRes;       // Độ phân giải System Timer (100-ns). 5000 = 0.5ms, 10000 = 1.0ms
-    int purgeCooldown;    // Nhịp xả RAM Standby List (giây)
-    bool isAntiCheatRisk; // TRUE = Zero-Touch (Tuyệt đối không chọc vào Process của Game để chống Ban)
-    bool isolateCore0;    // TRUE = Ép chạy xa Core 0
+    ULONG timerRes;       
+    int purgeCooldown;    
+    bool isAntiCheatRisk; 
+    bool isolateCore0;    
 };
 
 class AppData {
@@ -101,21 +106,19 @@ public:
     AppData(AppData const&) = delete; void operator=(AppData const&) = delete;
 
     std::vector<std::wstring> BLOAT;
-    std::unordered_map<std::wstring, GameProfile> GAME_DB; // Cơ sở dữ liệu Game
+    std::unordered_map<std::wstring, GameProfile> GAME_DB; 
     
     std::atomic<int> activeWorkers{0}; 
-    std::atomic<int> currentPurgeCooldown{30}; // Nhịp dọn RAM linh hoạt
+    std::atomic<int> currentPurgeCooldown{30}; 
     
     std::shared_mutex dataMutex;
     std::mutex actionMutex; 
 
     void InitSmartProfiles() {
-        // Cấu hình chuẩn eSports (Chống Ban tuyệt đối)
         GAME_DB[L"cs2.exe"] = { L"Counter-Strike 2", 5000, 30, true, false };
         GAME_DB[L"VALORANT-Win64-Shipping.exe"] = { L"Valorant", 5000, 30, true, false };
         GAME_DB[L"League of Legends.exe"] = { L"League of Legends", 10000, 15, false, true };
         GAME_DB[L"TslGame.exe"] = { L"PUBG", 5000, 20, true, false };
-        // Cấu hình chuẩn AAA / Nặng RAM
         GAME_DB[L"GTA5.exe"] = { L"GTA V", 10000, 15, false, true };
         GAME_DB[L"witcher3.exe"] = { L"Witcher 3", 10000, 15, false, true };
     }
@@ -169,7 +172,7 @@ void SetServiceState(LPCWSTR serviceName, bool start) {
 }
 
 // ==========================================
-// 🚀 TẦNG 5: CORE ENGINE V14 (SMART PROFILER)
+// 🚀 TẦNG 5: CORE ENGINE V14
 // ==========================================
 class BoosterEngine {
     ILogger* logger; 
@@ -203,14 +206,13 @@ class BoosterEngine {
             SetServiceState(L"SysMain", true); SetServiceState(L"WSearch", true);
             SetServiceState(L"WerSvc", true);  SetServiceState(L"DiagTrack", true); 
             
-            AppData::Get().currentPurgeCooldown = 30; // Trả về chuẩn
+            AppData::Get().currentPurgeCooldown = 30; 
             args->logger->Log(L"[+] Đã hoàn trả hệ thống nguyên trạng 100% an toàn.\r\n");
 
         } else {
             args->logger->Log(L"\n[🔥] V14 SMART ENGINE ĐANG QUÉT HỆ THỐNG...\r\n");
 
-            // 1. NHẬN DIỆN SMART PROFILE
-            GameProfile activeProfile = { L"Unknown Game", 10000, 30, false, false }; // Default
+            GameProfile activeProfile = { L"Unknown Game", 10000, 30, false, false }; 
             bool gameFound = false;
 
             HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -221,7 +223,7 @@ class BoosterEngine {
                     if (it != AppData::Get().GAME_DB.end()) {
                         activeProfile = it->second;
                         gameFound = true;
-                        break; // Đã tìm thấy game mục tiêu
+                        break; 
                     }
                 } while (Process32NextW(snap, &pe));
             }
@@ -231,19 +233,17 @@ class BoosterEngine {
                 AppData::Get().currentPurgeCooldown = activeProfile.purgeCooldown;
                 
                 if (activeProfile.isAntiCheatRisk) {
-                    args->logger->Log(L"🛡️ TÍNH NĂNG ZERO-TOUCH KÍCH HOẠT: Bỏ qua can thiệp tiến trình để chống Ban HWID.\r\n");
+                    args->logger->Log(L"🛡️ ZERO-TOUCH KÍCH HOẠT: Bỏ qua can thiệp tiến trình để chống Ban HWID.\r\n");
                 }
             } else {
-                args->logger->Log(L"⚠️ Không tìm thấy Game eSports/AAA. Áp dụng cấu hình Generic 4GB.\r\n");
+                args->logger->Log(L"⚠️ Không tìm thấy Game. Áp dụng cấu hình Generic.\r\n");
             }
 
-            // 2. INPUT LATENCY TWEAK DỰA TRÊN PROFILE
             if (NtSetTimerRes) { 
                 ULONG actual; NtSetTimerRes(activeProfile.timerRes, TRUE, &actual); 
                 args->logger->Log(L"[+] Input Latency: Ép Timer Resolution -> " + std::to_wstring(activeProfile.timerRes / 10000.0) + L"ms.\r\n");
             }
 
-            // 3. NETWORK & DISK TWEAK (LUÔN AN TOÀN)
             SetServiceState(L"SysMain", false); SetServiceState(L"WSearch", false);
             SetServiceState(L"WerSvc", false);  SetServiceState(L"DiagTrack", false); 
             
@@ -259,11 +259,10 @@ class BoosterEngine {
             RegKey keyMSMQ(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\MSMQ\\Parameters", KEY_SET_VALUE);
             keyMSMQ.SetDword(L"TCPNoDelay", 1); 
             
-            args->logger->Log(L"[+] Network/Disk: Tắt QoS, kích hoạt TCPNoDelay (Ping tối thiểu).\r\n");
+            args->logger->Log(L"[+] Network/Disk: Tắt QoS, kích hoạt TCPNoDelay.\r\n");
 
-            // 4. CPU & MEMORY SUITE (VỚI ZERO-TOUCH ANTI-BAN)
             DWORD_PTR procMask, sysMask; GetProcessAffinityMask(GetCurrentProcess(), &procMask, &sysMask);
-            DWORD_PTR gameAffinityMask = sysMask & ~1ULL; // Mask loại Core 0
+            DWORD_PTR gameAffinityMask = sysMask & ~1ULL; 
             int killed = 0;
 
             if (snap != INVALID_HANDLE_VALUE) {
@@ -271,11 +270,9 @@ class BoosterEngine {
                 std::shared_lock<std::shared_mutex> rlk(AppData::Get().dataMutex);
                 
                 if (Process32FirstW(snap, &pe)) do {
-                    // Dọn rác nền
                     HANDLE hpRAM = OpenProcess(PROCESS_SET_QUOTA, FALSE, pe.th32ProcessID);
                     if (hpRAM) { EmptyWorkingSet(hpRAM); CloseHandle(hpRAM); }
 
-                    // Chém Bloatware
                     bool isBloat = false;
                     for (const auto& t : AppData::Get().BLOAT) {
                         if (!_wcsicmp(pe.szExeFile, t.c_str())) {
@@ -286,9 +283,7 @@ class BoosterEngine {
                         }
                     }
 
-                    // Ưu tiên Game (Chỉ làm khi KHÔNG CÓ rủi ro Anti-Cheat)
                     if (!isBloat && gameFound && !activeProfile.isAntiCheatRisk) {
-                        // So khớp với game đang chạy từ database
                         auto it = AppData::Get().GAME_DB.find(pe.szExeFile);
                         if (it != AppData::Get().GAME_DB.end()) {
                             HANDLE hp = OpenProcess(PROCESS_SET_INFORMATION, FALSE, pe.th32ProcessID);
@@ -304,13 +299,13 @@ class BoosterEngine {
             if (snap != INVALID_HANDLE_VALUE) CloseHandle(snap);
             
             if (activeProfile.isAntiCheatRisk) {
-                args->logger->Log(L"[+] Memory: Diệt " + std::to_wstring(killed) + L" bloatware. Môi trường đã dọn dẹp sạch sẽ quanh Game.\r\n");
+                args->logger->Log(L"[+] Memory: Diệt " + std::to_wstring(killed) + L" bloatware. Đã dọn dẹp quanh Game.\r\n");
             } else {
-                args->logger->Log(L"[+] CPU/Memory: Diệt " + std::to_wstring(killed) + L" bloatware. Đã dồn Core Affinity cho Game.\r\n");
+                args->logger->Log(L"[+] CPU/Memory: Diệt " + std::to_wstring(killed) + L" bloatware. Dồn Core cho Game.\r\n");
             }
 
             GUID guid; CLSIDFromString(HIGH_PERF_GUID, &guid); PowerSetActiveScheme(NULL, &guid);
-            args->logger->Log(L"[!] THIÊN TỜI ĐỊA LỢI ĐÃ ĐỦ. HÃY PHÔ DIỄN KỸ NĂNG CỦA BẠN!\r\n");
+            args->logger->Log(L"[!] THIÊN TỜI ĐỊA LỢI ĐÃ ĐỦ. HÃY PHÔ DIỄN KỸ NĂNG!\r\n");
         }
         
         args->onDone(); delete args;
@@ -363,7 +358,6 @@ class MainWindow {
                         CloseHandle(snap);
                     }
 
-                    // Tầng 2: Đọc Cooldown động từ Smart Profile
                     int currentCooldown = AppData::Get().currentPurgeCooldown.load();
                     if (load >= 85 && pNtSetSystemInformation) {
                         auto now = std::chrono::steady_clock::now();
